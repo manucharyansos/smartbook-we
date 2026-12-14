@@ -127,7 +127,7 @@ export default function ClientCabinet() {
     } finally {
       queryClient.clear();
       clear();
-      navigate("/", { replace: true });
+      window.location.replace("/");
     }
   }
 

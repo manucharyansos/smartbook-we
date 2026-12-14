@@ -1,4 +1,4 @@
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { LogOut, Menu, ShieldCheck, Sparkles, User } from 'lucide-react';
@@ -24,7 +24,7 @@ export default function AdminLayout() {
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
-  const navigate = useNavigate();
+
   const location = useLocation();
 
   const admin = useMemo(() => {
@@ -49,8 +49,8 @@ export default function AdminLayout() {
     } finally {
       localStorage.removeItem('admin_token');
       localStorage.removeItem('admin');
-      navigate('/', { replace: true });
-      setLoggingOut(false);
+      window.location.replace('/');
+
     }
   };
 

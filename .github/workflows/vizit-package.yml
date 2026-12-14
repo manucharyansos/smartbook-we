@@ -21,7 +21,7 @@ jobs:
           test -s dist/index.html
           test -s dist/.htaccess
           grep -qlF 'api.vizit.am' dist/assets/*.js
-          grep -qlF 'Ժամկետի ավարտ' dist/assets/*.js
+          grep -qlF 'can_extend_trial' dist/assets/*.js
           test -z "$(find dist -name '.env*' -o -name '*.map')"
       - uses: actions/upload-artifact@v4
         with:

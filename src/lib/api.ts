@@ -18,6 +18,10 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
     (response) => response,
     (error) => {
+        // The logout handler clears local state and returns to the home page.
+        if (["/auth/logout", "/client/auth/logout"].includes(error?.config?.url)) {
+            return Promise.reject(error);
+        }
         const status = error?.response?.status;
         const code = error?.response?.data?.code;
 

@@ -10,6 +10,7 @@ import {
   ClipboardList, Contact, Megaphone, Images, MessageSquareQuote, type LucideProps,
 } from "lucide-react";
 import { cn } from "../lib/cn";
+import { api } from "../lib/api";
 import { useAuth } from "../store/auth";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchFeatures, hasFeature } from "../lib/featuresApi";
@@ -158,11 +159,19 @@ export function AppLayout() {
     return () => globalThis.clearTimeout(timerId);
   }, []);
 
-  function handleLogout() {
+  const [loggingOut, setLoggingOut] = useState(false);
+  async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await api.post("/auth/logout", undefined, { timeout: 5000 });
+    } catch {
+      // Always finish local logout, even if the session has expired.
+    }
     clear();
     try { localStorage.removeItem("bb_auth"); } catch { /* storage can be disabled */ }
     queryClient.clear();
-    window.location.replace("/login");
+    window.location.replace("/");
   }
 
   const getRoleDisplay = () => {
@@ -204,7 +213,7 @@ export function AppLayout() {
           isScrolled && "shadow-[var(--vz-shadow-sm)]",
         )}
       >
-        <div className="w-full px-3 sm:px-6 xl:px-8">
+        <div className="mx-auto w-full max-w-[1440px] px-3 sm:px-6 xl:px-8">
           <div className="flex h-14 items-center justify-between gap-3 sm:h-[72px]">
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               {/* Desktop sidebar collapse */}
@@ -249,7 +258,7 @@ export function AppLayout() {
               <LanguageToggle compact className={cn("vizit-workspace-language rounded-full", chromeToggle)} />
               <motion.button type="button" whileTap={{ scale: 0.96 }}
                 className="hidden h-10 items-center gap-2 rounded-xl border border-[var(--vz-line)] bg-[var(--vz-surface)] px-3 text-sm font-medium text-[var(--vz-text-secondary)] transition hover:bg-[var(--vz-surface-2)] hover:text-[var(--vz-text)] sm:inline-flex sm:px-4"
-                onClick={handleLogout}
+                disabled={loggingOut} onClick={handleLogout}
               >
                 <LogOut size={16} aria-hidden="true" /><span className="hidden sm:inline">{text.logout}</span>
               </motion.button>
@@ -259,7 +268,7 @@ export function AppLayout() {
       </motion.header>
 
       {/* BODY */}
-      <div className="w-full px-3 pb-24 pt-3 sm:px-6 sm:pb-8 sm:pt-5 xl:px-8 xl:py-6">
+      <div className="mx-auto w-full max-w-[1440px] px-3 pb-24 pt-3 sm:px-6 sm:pb-8 sm:pt-5 xl:px-8 xl:py-6">
         <div className={cn("grid gap-4 transition-all duration-300 xl:gap-5", isDesktopCollapsed ? "xl:grid-cols-[76px_1fr]" : "xl:grid-cols-[248px_1fr]")}>
 
           {/* DESKTOP SIDEBAR */}
@@ -366,7 +375,7 @@ export function AppLayout() {
                       <LanguageToggle />
                       <ThemeToggle className={cn("min-h-12", chromeToggle)} />
                     </div>
-                    <button type="button" onClick={handleLogout}
+                    <button type="button" disabled={loggingOut} onClick={handleLogout}
                       className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[var(--vz-line)] bg-[var(--vz-surface)] text-sm font-medium text-[var(--vz-text-secondary)] transition hover:bg-[var(--vz-surface-2)] hover:text-[var(--vz-text)]"
                     >
                       <LogOut size={16} aria-hidden="true" />{text.logout}

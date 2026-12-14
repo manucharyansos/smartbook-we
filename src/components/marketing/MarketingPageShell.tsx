@@ -18,7 +18,7 @@ export default function MarketingPageShell({
   title,
   description,
   children,
-  maxWidthClassName = "max-w-[1480px]",
+  maxWidthClassName = "max-w-7xl",
 }: MarketingPageShellProps) {
   return (
     <motion.div

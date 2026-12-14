@@ -25,7 +25,7 @@ adminApi.interceptors.response.use(
         if (err.response?.status === 401) {
             localStorage.removeItem("admin_token");
             localStorage.removeItem("admin");
-            window.location.href = "/admin/login";
+            if (err.config?.url !== "/logout") window.location.href = "/admin/login";
         }
         return Promise.reject(err);
     }
@@ -37,7 +37,7 @@ export const adminService = {
 
     me: () => adminApi.get("/me"),
 
-    logout: () => adminApi.post("/logout"),
+    logout: () => adminApi.post("/logout", undefined, { timeout: 5000 }),
 };
 
 /** "HTTP 404 · message" so a screenshot of an admin error shows the real cause. */

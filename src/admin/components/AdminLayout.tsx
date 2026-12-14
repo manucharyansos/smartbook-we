@@ -49,7 +49,7 @@ export default function AdminLayout() {
     } finally {
       localStorage.removeItem('admin_token');
       localStorage.removeItem('admin');
-      navigate('/admin/login', { replace: true });
+      navigate('/', { replace: true });
       setLoggingOut(false);
     }
   };
@@ -73,7 +73,7 @@ export default function AdminLayout() {
 
       <div className={cn('transition-all duration-300 lg:ml-[96px]', sidebarExpanded && 'lg:ml-[280px]')}>
         <header className="sticky top-0 z-30 border-b border-white/70 bg-white/80 backdrop-blur-xl">
-          <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-6">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
               <button
                 onClick={handleMenuClick}
@@ -112,7 +112,7 @@ export default function AdminLayout() {
           </div>
         </header>
 
-        <main className="p-4 sm:p-6">
+        <main className="mx-auto max-w-7xl p-4 sm:p-6">
           <Outlet />
         </main>
       </div>

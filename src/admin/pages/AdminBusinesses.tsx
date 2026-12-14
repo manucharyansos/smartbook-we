@@ -28,6 +28,7 @@ interface Business {
   created_at: string;
   owner_summary?: { id: number; name: string; email?: string | null; phone?: string | null } | null;
   subscription_summary?: {
+    ends_at?: string | null;
     status: string;
     billing_cycle?: string | null;
     trial_ends_at?: string | null;
@@ -62,7 +63,7 @@ const subscriptionStatusLabel: Record<string, string> = {
 };
 
 function shortDate(value?: string | null) {
-  return value ? new Date(value).toLocaleDateString('hy-AM', { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+  return value ? new Date(value).toLocaleDateString('hy-AM', { timeZone: 'Asia/Yerevan', year: 'numeric', month: 'short', day: 'numeric' }) : '—';
 }
 
 function planLine(business: Business) {
@@ -70,8 +71,8 @@ function planLine(business: Business) {
   if (!sub) return 'Պլան չկա';
   const plan = sub.plan?.name || 'Առանց պլանի';
   const status = subscriptionStatusLabel[sub.status] || sub.status;
-  const until = sub.status === 'trialing' ? sub.trial_ends_at : sub.current_period_ends_at;
-  return `${plan} · ${status}${until ? ` · մինչև ${shortDate(until)}` : ''}`;
+  const until = sub.ends_at ?? (sub.status === 'trialing' ? sub.trial_ends_at : sub.current_period_ends_at);
+  return `${plan} · ${status}${until ? ` · ավարտ՝ ${shortDate(until)}` : ''}`;
 }
 
 function fmtAMD(n: number) {
@@ -282,3 +283,4 @@ export default function AdminBusinesses() {
     </div>
   );
 }
+

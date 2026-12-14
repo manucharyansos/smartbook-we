@@ -38,7 +38,7 @@ type Details = {
     locations_count?: number;
   };
   subscription?: {
-    status: string; billing_cycle?: string; trial_ends_at?: string | null; current_period_ends_at?: string | null; is_active: boolean;
+    status: string; ends_at?: string | null; can_extend_trial?: boolean; current_period_starts_at?: string | null; billing_cycle?: string; trial_ends_at?: string | null; current_period_ends_at?: string | null; is_active: boolean;
     plan?: { id: number; code: string; name: string; monthly_price: number; yearly_price: number; currency: string; staff_limit: number } | null;
     pricing?: { effective_monthly_price: number; effective_yearly_price: number; discount_amount: number; has_override: boolean } | null;
   } | null;
@@ -96,6 +96,21 @@ function formatDate(value?: string | null) {
   return value ? new Date(value).toLocaleDateString("hy-AM", { year: "numeric", month: "short", day: "numeric" }) : "—";
 }
 
+function displayAddress(value?: string | null) {
+  const address = value?.trim() ?? "";
+  // Some imported addresses repeat the full street after the floor.
+  const match = address.match(/^((?:г\.\s*)?(.{10,}?),\s*[^,]+этаж)\.\s*\2\.?$/iu);
+  return match?.[1] || address || "—";
+}
+
+function deadlineText(value?: string | null) {
+  if (!value || !Number.isFinite(Date.parse(value))) return "Նշված չէ";
+  return new Date(value).toLocaleString("hy-AM", {
+    timeZone: "Asia/Yerevan", year: "numeric", month: "short", day: "numeric",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
+}
+
 function hours(minutes: number) {
   return `${Math.round(minutes / 60 * 100) / 100} ժ`;
 }
@@ -112,7 +127,7 @@ function Stat({ icon: Icon, label, value, hint }: { icon: LucideIcon; label: str
 }
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
-  return <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3 text-sm"><span className="text-slate-500">{label}</span><span className="text-right font-medium text-slate-800">{value}</span></div>;
+  return <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3 text-sm"><span className="text-slate-500">{label}</span><span className="min-w-0 [overflow-wrap:anywhere] sm:max-w-[65%] sm:text-right font-medium text-slate-800">{value}</span></div>;
 }
 
 function Badge({ children, tone = "slate" }: { children: React.ReactNode; tone?: "slate" | "emerald" | "amber" | "rose" | "violet" }) {
@@ -142,6 +157,8 @@ export default function BusinessDetails() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  useEffect(() => { setPlanCode(""); setTrialDays("14"); }, [businessId]);
+
   const detailsQ = useQuery({
     queryKey: ["admin", "business", businessId],
     queryFn: async () => (await adminBusinessesApi.get(businessId)).data.data as unknown as Details,
@@ -149,7 +166,10 @@ export default function BusinessDetails() {
   });
   const purgeQ = useQuery<PurgePreview>({ queryKey: ["admin", "business", businessId, "purge-preview"], queryFn: () => adminBusinessesApi.purgePreview(businessId), enabled: purgeOpen, staleTime: 0 });
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin", "business", businessId] });
+  const refresh = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["admin", "business", businessId] }),
+    queryClient.invalidateQueries({ queryKey: ["admin", "businesses"] }),
+  ]);
   const done = (text: string) => { setToast({ text, type: "success" }); void refresh(); };
   const fail = (fallback: string) => (error: unknown) => setToast({ text: getErrorMessage(error, fallback), type: "error" });
 
@@ -174,7 +194,7 @@ export default function BusinessDetails() {
   const deleteOverrideMut = useMutation({ mutationFn: (overrideId: number) => adminBusinessesApi.deletePricingOverride(businessId, overrideId), onSuccess: () => done("Առաջարկը ջնջվեց"), onError: fail("Չհաջողվեց ջնջել") });
   const statusMutation = useMutation({
     mutationFn: (action: "suspend" | "restore") => action === "suspend" ? adminBusinessesApi.suspend(businessId) : adminBusinessesApi.restore(businessId),
-    onSuccess: (_, action) => { setStatusAction(null); void queryClient.invalidateQueries({ queryKey: ["admin", "businesses"] }); done(action === "suspend" ? "Բիզնեսը կասեցվեց" : "Բիզնեսը վերականգնվեց"); },
+    onSuccess: (_, action) => { setStatusAction(null); done(action === "suspend" ? "Բիզնեսը կասեցվեց" : "Բիզնեսը վերականգնվեց"); },
     onError: (error) => { setStatusAction(null); fail("Կարգավիճակը չհաջողվեց փոխել")(error); },
   });
   const purgeMutation = useMutation({
@@ -190,8 +210,8 @@ export default function BusinessDetails() {
   const overrides = data?.pricing_overrides ?? [];
   const activePlan = data?.subscription?.plan ?? null;
   const effectivePrice = data?.subscription?.pricing ?? null;
-  const currentPlanDefault = activePlan?.code ?? plans[0]?.code ?? "";
-  const currentPlanId = activePlan?.id ? String(activePlan.id) : String(plans[0]?.id ?? "");
+  const currentPlanDefault = offerPlans.find((plan) => plan.code === activePlan?.code)?.code ?? offerPlans[0]?.code ?? "";
+  const currentPlanId = String(offerPlans.find((plan) => plan.code === currentPlanDefault)?.id ?? "");
 
   if (detailsQ.isLoading) return <div className="grid min-h-[55vh] place-items-center"><Loader2 className="h-10 w-10 animate-spin text-violet-500" /></div>;
   if (detailsQ.isError || !data) {
@@ -201,6 +221,10 @@ export default function BusinessDetails() {
     </div></div>;
   }
 
+  const sub = data.subscription;
+  const endsAt = sub?.ends_at ?? (sub?.status === "trialing" ? sub.trial_ends_at : sub?.current_period_ends_at);
+  const status = sub && ["trialing", "active"].includes(sub.status) && !sub.is_active ? "expired" : sub?.status;
+  const canExtend = sub?.can_extend_trial ?? (sub?.status === "trialing");
   const business = data.business;
   const rental = data.rental;
   const billing = data.billing;
@@ -211,8 +235,8 @@ export default function BusinessDetails() {
         <div className="flex items-start gap-3">
           <button type="button" aria-label="Վերադառնալ" onClick={() => navigate("/admin/businesses")} className="mt-1 rounded-2xl border border-slate-200 bg-white p-3 text-slate-500 transition hover:text-slate-900"><ArrowLeft className="h-5 w-5" /></button>
           <div className="min-w-0">
-            <div className="flex flex-wrap gap-2"><Badge tone={statusTone(business.status)}>{adminLabel(business.status)}</Badge><Badge tone="violet">{verticalLabel(business.vertical, business.business_type)}</Badge>
-              {data.subscription ? <Badge tone={statusTone(data.subscription.status)}>Բաժանորդագրություն՝ {adminLabel(data.subscription.status)}</Badge> : <Badge>Բաժանորդագրություն չկա</Badge>}
+            <div className="flex flex-wrap gap-2"><Badge tone={statusTone(business.status)}>Բիզնես՝ {adminLabel(business.status)}</Badge><Badge tone="violet">{verticalLabel(business.vertical, business.business_type)}</Badge>
+              {data.subscription ? <Badge tone={statusTone(status)}>Բաժանորդագրություն՝ {adminLabel(status ?? "")}</Badge> : <Badge>Բաժանորդագրություն չկա</Badge>}
               {!business.is_onboarding_completed ? <Badge tone="amber">Գրանցումը չի ավարտվել</Badge> : null}</div>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900">{business.name}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-slate-500">
@@ -228,8 +252,8 @@ export default function BusinessDetails() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
-        <Stat icon={Crown} label="Պլան" value={activePlan?.name ?? "—"} hint={data.subscription ? `${adminLabel(data.subscription.billing_cycle ?? "monthly")} · մինչև ${formatDate(data.subscription.status === "trialing" ? data.subscription.trial_ends_at : data.subscription.current_period_ends_at)}` : undefined} />
-        <Stat icon={Receipt} label="Վճարել է Vizit-ին" value={amd(billing?.paid_total)} hint={billing?.pending_total ? `${amd(billing.pending_total)} սպասվում է` : "Չվճարված հաշիվ չկա"} />
+        <Stat icon={Crown} label="Պլան" value={activePlan?.name ?? "—"} hint={sub ? [adminLabel(sub.billing_cycle ?? "monthly"), adminLabel(status ?? ""), endsAt && deadlineText(endsAt)].filter(Boolean).join(" · ") : "Բաժանորդագրություն չկա"} />
+        <Stat icon={Receipt} label="Վճարել է Vizit-ին" value={amd(billing?.paid_total)} hint={billing?.pending_total ? `${amd(billing.pending_total)} սպասվում է` : "Սպասող վճարում չկա"} />
         {rental ? <Stat icon={HandCoins} label="Տարածքի ամրագրումներ" value={rental.bookings_total} hint={`${rental.bookings_upcoming} առաջիկա · ${amd(rental.booked_amount)}`} />
           : <Stat icon={HandCoins} label="Ամրագրումներ" value={data.stats.bookings_total} hint={`${data.stats.bookings_confirmed_done} հաստատված · ${amd(data.stats.revenue_all_time)} շրջանառություն`} />}
         <Stat icon={Users} label="Թիմ" value={data.stats.users_active} hint={rental ? `${data.stats.users_total} հաշիվ` : `${data.seats.active} աշխատակից · սահման ${data.seats.limit ?? "—"}`} />
@@ -243,18 +267,24 @@ export default function BusinessDetails() {
             <Row label="Ամսական գին" value={activePlan ? amd(effectivePrice?.effective_monthly_price ?? activePlan.monthly_price) : "—"} />
             <Row label="Տարեկան գին" value={activePlan ? amd(effectivePrice?.effective_yearly_price ?? activePlan.yearly_price) : "—"} />
             {effectivePrice?.has_override ? <Row label="Անհատական գին" value={<Badge tone="emerald">Ակտիվ</Badge>} /> : null}
-            <Row label="Փորձաշրջանի ավարտ" value={formatDate(data.subscription?.trial_ends_at)} />
-            <Row label="Վճարված ժամկետի ավարտ" value={formatDate(data.subscription?.current_period_ends_at)} />
+            <Row label="Բաժանորդագրության կարգավիճակ" value={status ? <Badge tone={statusTone(status)}>{adminLabel(status)}</Badge> : "Բաժանորդագրություն չկա"} />
+            {sub && <>
+              <Row label="Վճարման պարբերականություն" value={adminLabel(sub.billing_cycle ?? "monthly")} />
+              <Row label="Ժամկետի ավարտ (Երևան)" value={deadlineText(endsAt)} />
+              {sub.trial_ends_at && sub.trial_ends_at !== endsAt && <Row label="Փորձաշրջանի ավարտ" value={deadlineText(sub.trial_ends_at)} />}
+              {sub.current_period_starts_at && <Row label="Վճարված ժամանակահատվածի սկիզբ" value={deadlineText(sub.current_period_starts_at)} />}
+              {sub.current_period_ends_at && sub.current_period_ends_at !== endsAt && <Row label="Վճարված ժամանակահատվածի ավարտ" value={deadlineText(sub.current_period_ends_at)} />}
+            </>}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-2"><label className="text-sm font-medium text-slate-600" htmlFor="admin-plan">Փոխել պլանը</label>
               <select id="admin-plan" value={planCode || currentPlanDefault} onChange={(e) => setPlanCode(e.target.value)} className={inputClass}>
-                {plans.map((plan) => <option key={plan.id} value={plan.code}>{plan.name} · {amd(plan.monthly_price)}/ամիս</option>)}
+                {offerPlans.map((plan) => <option key={plan.id} value={plan.code}>{plan.name} · {amd(plan.monthly_price)}/ամիս</option>)}
               </select>
-              <Button className="w-full" loading={changePlanMut.isPending} disabled={!(planCode || currentPlanDefault)} onClick={() => changePlanMut.mutate()}>Փոխել</Button></div>
-            <div className="space-y-2"><label className="text-sm font-medium text-slate-600" htmlFor="admin-trial">Երկարաձգել փորձաշրջանը, օր</label>
-              <input id="admin-trial" inputMode="numeric" value={trialDays} onChange={(e) => setTrialDays(e.target.value.replace(/[^0-9]/g, ""))} className={inputClass} />
-              <Button className="w-full" variant="secondary" loading={extendTrialMut.isPending} disabled={!trialDays} onClick={() => extendTrialMut.mutate()}>Ավելացնել</Button></div>
+              <Button className="w-full" loading={changePlanMut.isPending} disabled={!sub || !(planCode || currentPlanDefault) || extendTrialMut.isPending} onClick={() => changePlanMut.mutate()}>Փոխել</Button></div>
+            <div className="space-y-2"><label className="text-sm font-medium text-slate-600" htmlFor="admin-trial">Երկարաձգել փորձաշրջանը (1–90 օր)</label>
+              <input id="admin-trial" disabled={!canExtend} maxLength={2} inputMode="numeric" value={trialDays} onChange={(e) => setTrialDays(e.target.value.replace(/[^0-9]/g, ""))} className={inputClass} />
+              <Button className="w-full" variant="secondary" loading={extendTrialMut.isPending} disabled={!canExtend || Number(trialDays) < 1 || Number(trialDays) > 90 || changePlanMut.isPending} onClick={() => extendTrialMut.mutate()}>Ավելացնել</Button></div>
           </div>
         </Card>
 
@@ -262,13 +292,13 @@ export default function BusinessDetails() {
           <h2 className="text-xl font-semibold text-slate-900">Կոնտակտ և թիմ</h2>
           <div className="space-y-2">
             <Row label="Հեռախոս" value={business.phone || "—"} />
-            <Row label="Հասցե" value={business.address || "—"} />
-            <Row label="Հանրային էջ" value={business.is_public_profile_enabled ? "Միացված" : "Անջատված"} />
-            <Row label="Որոնման մեջ" value={business.is_marketplace_visible ? "Ցուցադրվում է" : "Թաքնված"} />
+            <Row label="Հասցե" value={displayAddress(business.address)} />
+            <Row label="Հանրային էջի կարգավորում" value={business.is_public_profile_enabled ? "Միացված" : "Անջատված"} />
+            <Row label="Որոնման կարգավորում" value={business.is_marketplace_visible ? "Միացված" : "Անջատված"} />
           </div>
           <div className="space-y-2">{(data.team ?? []).map((user) => (
-            <div key={user.id} className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 px-4 py-3 text-sm">
-              <div className="min-w-0"><div className="truncate font-medium text-slate-800">{user.name}</div><a className="truncate text-slate-500 hover:underline" href={`mailto:${user.email}`}>{user.email}</a></div>
+            <div key={user.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 px-4 py-3 text-sm">
+              <div className="min-w-0"><div className="truncate font-medium text-slate-800">{user.name}</div><a className="[overflow-wrap:anywhere] text-slate-500 hover:underline" href={`mailto:${user.email}`}>{user.email}</a></div>
               <div className="flex shrink-0 gap-2"><Badge>{adminLabel(user.role)}</Badge>{!user.is_active ? <Badge tone="rose">Անջատված</Badge> : null}</div>
             </div>
           ))}</div>
@@ -393,3 +423,4 @@ export default function BusinessDetails() {
     </div>
   );
 }
+

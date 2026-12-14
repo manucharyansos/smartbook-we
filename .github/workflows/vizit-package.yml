@@ -1,0 +1,32 @@
+name: Package Vizit
+on:
+  push:
+    branches: ['build/vizit-dist-*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: |
+          test -s dist/index.html
+          test -s dist/.htaccess
+          grep -qlF 'api.vizit.am' dist/assets/*.js
+          grep -qlF 'Ժամկետի ավարտ' dist/assets/*.js
+          test -z "$(find dist -name '.env*' -o -name '*.map')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vizit-frontend-production-2026-12-14
+          path: dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
